@@ -104,8 +104,11 @@ bale-free-aibot-vercel/
 ### روش ۱ — داشبورد (ساده‌ترین)
 
 1. در [vercel.com](https://vercel.com): **Add New → Project** → ریپو را Import کنید (پوشه این پروژه را در GitHub/GitLab بگذارید).
-2. در بخش **Environment Variables** مقادیر جدول پایین را وارد کنید (فایل `.env` آماده است — کپی کنید).
+2. در بخش **Environment Variables** مقادیر جدول پایین را وارد کنید (فایل `vercel-env.txt` آماده است — کپی کنید).
 3. **Deploy** بزنید و آدرس پروژه را بردارید: `https://<پروژه>.vercel.app`
+4. ✅ تست استقرار: در مرورگر `https://<پروژه>.vercel.app/` را باز کنید — باید صفحه «🤖 استقرار موفق» را ببینید (این صفحه تست سلامت است).
+
+> ⚠️ **مهم — Root Directory:** هنگام Import در ورسل، اگر پوشه پروژه داخل ریپوی شما زیرپوشه است، در ورسل **Settings → General → Root Directory** مسیر همان پوشه (مثلاً `bale-free-aibot-vercel`) را بگذارید. اگر Root Directory اشتباه باشد، ورسل هیچ Function نمی‌سازد و همه آدرس‌ها ۴۰۴ می‌شوند.
 
 ### روش ۲ — خط فرمان
 
@@ -118,6 +121,7 @@ vercel                      # اولین استقرار
 # متغیرهای محیطی (هر کدام جداگانه)
 vercel env add BALE_BOT_TOKEN production
 vercel env add ADMIN_CHAT_ID production
+vercel env add ADMIN_PANEL_SECRET production
 vercel env add ZAI_API_KEYS production
 vercel env add GAS_WEBAPP_URL production
 vercel env add GAS_DB_TOKEN production
@@ -125,6 +129,33 @@ vercel env add BALE_PROVIDER_TOKEN production
 
 vercel --prod               # استقرار نهایی
 ```
+
+### 🩺 رفع خطای ۴۰۴ (چک‌لیست دقیق)
+
+اگر آدرس `https://<پروژه>.vercel.app/api/webhook` صفحه ۴۰۴ نشان می‌دهد، به‌ترتیب این ۵ مورد را بررسی کنید — تجربه نشان داده یکی از همین‌هاست:
+
+| # | بررسی | راه حل |
+| --- | --- | --- |
+| ۱ | **صفحه ریشه `/` را باز کنید** | اگر صفحه «🤖 استقرار موفق» دیدید سرور سالم است و مشکل فقط از مسیر تایپ‌شده است. اگر ریشه هم ۴۰۴ بود → سرور اصلا ساخته نشده (ردیف ۲ و ۳) |
+| ۲ | **Root Directory** در ورسل | Settings → General → Root Directory باید پوشه‌ای باشد که `api/` و `src/` و `package.json` داخلش است. اگر کل محتوا را در ریشه گذاشته‌اید، خالی بماند |
+| ۳ | **ساختار فایل‌ها بعد از Import** | در ورسل: Deployments → آخرین Deployment → Functions — باید `api/webhook` و `api/index` دیده شود. اگر نبود، ساختار پوشه هنگام آپلود جابه‌جا شده |
+| ۴ | **Deploy بعد از افزودن متغیرها** | متغیرها را اضافه کردید ولی Deploy مجدد نکردید؟ هر تغییر متغیر نیاز به Redeploy دارد |
+| ۵ | **آدرس دقیق** | باید `/api/webhook` باشد (نه `/api/webhook.js` و نه `/webhook`) — همان‌طور که در مثال setWebhook آمده |
+
+تست نهایی سلامت (جای TOKEN):
+
+```bash
+# ۱) ریشه — باید متن «استقرار موفق» بدهد
+curl -s "https://<پروژه>.vercel.app/"
+
+# ۲) وبهوک با GET — باید بنویسد «وبهوک فعال است»
+curl -s "https://<پروژه>.vercel.app/api/webhook"
+
+# ۳) اگر BALE_WEBHOOK_SECRET دارید:
+curl -s "https://<پروژه>.vercel.app/api/webhook?secret=<مقدار>"
+```
+
+اگر ۱ و ۲ جواب دادند ولی ربات جواب نمی‌دهد → مشکل وبهوک بله است نه ورسل: `getWebhookInfo` بزنید و مطمئن شوید URL دقیقاً `https://<پروژه>.vercel.app/api/webhook` است.
 
 ### گام ۳ — تنظیم وبهوک بله
 
@@ -146,6 +177,8 @@ curl -s "https://tapi.bale.ai/bot<TOKEN>/getWebhookInfo"
 ```
 
 حالا در بله `/start` بزنید — پیام خوش‌آمد + منوی شیشه‌ای + کیبورد پایین را می‌بینید. 🎉
+
+> 💡 نکته: تا وقتی وبهوک روی GAS قدیمی است، ربات ورسل هیچ پیامی نمی‌گیرد. بعد از Deploy موفق، حتماً `setWebhook` را به آدرس ورسل بزنید (بالا). اگر آپدیت‌های قدیمی معلق مانده‌اند، بله خودش بعد از ست شدن وبهوک جدید اولین آپدیت‌ها را می‌فرستد.
 
 ---
 

@@ -139,8 +139,9 @@ const fakeDb = {
 };
 global.fetch = async (url, opts) => {
   lastRequest = { url, body: JSON.parse(opts.body) };
-  if (lastRequest.body.token !== cfg.GAS_DB_TOKEN) return { json: async () => ({ ok: false, error: "unauthorized" }) };
-  return { json: async () => fakeDb[lastRequest.body.action] || { ok: false, error: "unknown action" } };
+  const respond = (obj) => ({ text: async () => JSON.stringify(obj), json: async () => obj });
+  if (lastRequest.body.token !== cfg.GAS_DB_TOKEN) return respond({ ok: false, error: "unauthorized" });
+  return respond(fakeDb[lastRequest.body.action] || { ok: false, error: "unknown action" });
 };
 
 (async () => {
@@ -169,9 +170,14 @@ global.fetch = async (url, opts) => {
 
   let threw = false;
   const origFetch = global.fetch;
-  global.fetch = async () => ({ json: async () => ({ ok: false, error: "user not found" }) });
+  global.fetch = async () => ({ text: async () => JSON.stringify({ ok: false, error: "user not found" }), json: async () => ({ ok: false, error: "user not found" }) });
   try { await store.getUser(cfg, "404"); } catch (e) { threw = true; }
   t("خطای دیتابیس به استثنا تبدیل می‌شود (پیام وصل نیست)", threw);
+  // پاسخ HTML ریدایرکت GAS → خطای واضح non-json (نه کرش)
+  let threwHtml = false;
+  global.fetch = async () => ({ text: async () => "<html>Sign in</html>", json: async () => { throw new Error("not json"); } });
+  try { await store.getUser(cfg, "404"); } catch (e) { threwHtml = String(e.message).includes("non-json"); }
+  t("پاسخ HTML GAS → خطای non-json واضح", threwHtml);
   global.fetch = origFetch;
 
   // ---------- 8) URL ساخت تصویر ----------

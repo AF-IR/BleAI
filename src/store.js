@@ -8,13 +8,27 @@
 
 // فراخوانی امن یک اکشن دیتابیس
 async function dbCall(cfg, action, params) {
-  const body = Object.assign({ token: cfg.GAS_DB_TOKEN, action: action }, params || {});
-  const res = await fetch(cfg.GAS_WEBAPP_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  });
-  const data = await res.json();
+  const body = Object.assign({ token: cfg.GAS_WEBAPP_TOKEN || cfg.GAS_DB_TOKEN, action: action }, params || {});
+  let res;
+  try {
+    res = await fetch(cfg.GAS_WEBAPP_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+  } catch (e) {
+    console.error(`[db] اتصال به دیتابیس ممکن نیست (${action}):`, e.message);
+    throw new Error("db:" + action + ":connection failed");
+  }
+  // GAS ممکن است پاسخ HTML ریدایرکت بدهد (خروج از جلسه/تنظیمات دسترسی) → JSON نیست
+  const raw = await res.text();
+  let data;
+  try {
+    data = raw ? JSON.parse(raw) : null;
+  } catch {
+    console.error(`[db] پاسخ غیر JSON از دیتابیس (${action}):`, raw.slice(0, 150));
+    throw new Error("db:" + action + ":non-json response");
+  }
   if (!data || data.ok !== true) {
     const err = (data && data.error) || "unknown db error";
     console.error(`[db] خطا در ${action}:`, err);
