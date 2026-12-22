@@ -88,7 +88,7 @@ delete process.env.GEMINI_API_KEYS;
 delete process.env.OPENROUTER_API_KEYS;
 delete process.env.GROQ_API_KEYS;
 const cfg = loadConfig();
-t("پیکربندی کامل بارگذاری شد", !cfg.MISSING_ENV);
+t("پیکربندی کامل بارگذاری شد", Array.isArray(cfg.MISSING_ENV) && cfg.MISSING_ENV.length === 0);
 t("کلیدها از متغیر محیطی خوانده شد", cfg.ZAI_API_KEYS.length === 2);
 t("آدرس و توکن دیتابیس خوانده شد", cfg.GAS_WEBAPP_URL.endsWith("/exec") && cfg.GAS_DB_TOKEN.length === 48);
 t("رمز پنل خوانده شد", cfg.ADMIN_PANEL_SECRET === "secret123");

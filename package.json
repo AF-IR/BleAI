@@ -1,11 +1,11 @@
 {
   "name": "bale-free-aibot",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
-  "description": "ربات هوش مصنوعی Free_AIBot برای پیام‌رسان بله — نسخه Vercel Serverless",
+  "description": "ربات هوش مصنوعی Free_AIBot برای پیام‌رسان بله — نسخه Vercel Serverless (ضد کرش با متغیرهای ناقص)",
   "main": "api/webhook.js",
   "scripts": {
-    "test": "node test/local.test.js",
+    "test": "node test/local.test.js && node test/missing-env.test.js",
     "start": "vercel dev"
   },
   "engines": {

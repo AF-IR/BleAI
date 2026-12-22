@@ -786,9 +786,13 @@ async function handleMessage(cfg, message) {
     user.daily_used = Math.max(0, Number(user.daily_used) - 1);
     user.total_messages = Math.max(0, Number(user.total_messages) - 1);
     await store.saveUser(cfg, user);
+    // پیام شفاف: علت را هم بگو (کلید نیست یا همه مسیرها قطع شدند)
+    const noKeys = !Object.values(cfg.PROVIDER_KEYS).some(keys => (keys || []).some(k => k && k !== "__NO_KEY__"));
     await sendMessage(cfg, chatId,
-      "⚠️ *موتور پاسخ‌گویی موقتاً در دسترس نیست.*\n" +
-      "♻️ سهمیه این پیام به شما *برگشت داده شد*.\n" +
+      (noKeys
+        ? "⚠️ *موتور پاسخ‌گویی هنوز فعال نشده است.*\nکلید API تنظیم نشده — مدیر باید `ZAI_API_KEYS` را در Vercel تنظیم و Redeploy کند."
+        : "⚠️ *موتور پاسخ‌گویی موقتاً در دسترس نیست.*") +
+      "\n♻️ سهمیه این پیام به شما *برگشت داده شد*.\n" +
       "لطفاً چند لحظه بعد دوباره امتحان کن 🙏", MAIN_KEYBOARD);
     return;
   }
@@ -882,9 +886,13 @@ async function handleUpdate(update, cfg) {
     console.error("[handler] خطا:", e);
     // خطای دیتابیس؟ به کاربر پیام بده (اگر ممکن باشد)
     try {
-      const chatId = update && update.message ? String(update.message.chat.id) : null;
+      const chatId = (update && update.message && update.message.chat && String(update.message.chat.id))
+        || (update && update.callback_query && update.callback_query.from && String(update.callback_query.from.id));
       if (chatId && e && e.message && String(e.message).startsWith("db:")) {
         await sendMessage(cfg, chatId, "⚠️ *اتصال به دیتابیس موقتاً قطع است.*\nلطفاً چند لحظه بعد دوباره امتحان کن 🙏", MAIN_KEYBOARD);
+      } else if (chatId && String(e && e.message).includes("Cannot read properties of undefined") === false) {
+        // خطای عمومی غیرکرش — برای اطمینان کاربر، فقط لاگ (پیام نمی‌فرستیم تا اسپم نشود)
+        console.error("[handler] خطای غیر دیتابیسی — فقط لاگ.");
       }
     } catch (_) { /* noop */ }
   }

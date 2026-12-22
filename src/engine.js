@@ -92,7 +92,7 @@ async function chatGemini(apiKey, model, systemPrompt, prompt, maxTokens, temper
 const keyRotation = {};
 
 async function callModel(cfg, m, systemPrompt, prompt, maxTokens) {
-  const keys = (cfg.PROVIDER_KEYS && cfg.PROVIDER_KEYS[m.provider]) || [];
+  const keys = ((cfg.PROVIDER_KEYS && cfg.PROVIDER_KEYS[m.provider]) || []).filter(k => k && k !== "__NO_KEY__");
   if (!keys.length) throw new Error("no-keys");
   const errors = [];
   for (let i = 0; i < keys.length; i++) {
@@ -142,6 +142,14 @@ async function askAI(cfg, prompt, chatId, tier, model) {
   const systemPrompt = buildSystemPrompt(modeName, isPaid, cfg);
   const maxTokens = isPaid ? cfg.PREMIUM_MAX_OUTPUT_TOKENS : cfg.MAX_OUTPUT_TOKENS;
 
+  // 🛡️ ضد کرش: هیچ کلید API روی هیچ ارائه‌دهنده‌ای تنظیم نشده →
+  // به‌جای حلقه‌های خطای بی‌پایان، پیام راهنمای شفاف برمی‌گردد.
+  const hasAnyKey = (cfg.PROVIDER_KEYS && Object.values(cfg.PROVIDER_KEYS).some(keys => keys && keys.filter(k => k && k !== "__NO_KEY__").length));
+  if (!hasAnyKey) {
+    console.error("[engine] هیچ کلید API تنظیم نشده است (ZAI_API_KEYS و بقیه).");
+    return null; // هندلر پیام «موتور در دسترس نیست + راهنما» می‌فرستد
+  }
+
   const chain = buildChain(cfg, model);
   for (const m of chain) {
     try {
@@ -164,7 +172,7 @@ async function askAI(cfg, prompt, chatId, tier, model) {
 
 // موتور اصلی تصویر: z.ai (مدل glm-image) — ویژه اشتراک خریداری‌شده
 async function generateImageZai(cfg, prompt) {
-  const keys = (cfg.PROVIDER_KEYS && cfg.PROVIDER_KEYS.zai) || [];
+  const keys = ((cfg.PROVIDER_KEYS && cfg.PROVIDER_KEYS.zai) || []).filter(k => k && k !== "__NO_KEY__");
   const errors = [];
   for (let i = 0; i < keys.length; i++) {
     try {
@@ -192,7 +200,7 @@ async function generateImageZai(cfg, prompt) {
 // پشتیبان دوم: Gemini «Nano Banana» (gemini-2.5-flash-image) — رایگان با کلید GEMINI_API_KEYS
 // خروجی base64 است → با sendPhotoBlob آپلود می‌شود
 async function generateImageGemini(cfg, prompt) {
-  const keys = (cfg.PROVIDER_KEYS && cfg.PROVIDER_KEYS.gemini) || [];
+  const keys = ((cfg.PROVIDER_KEYS && cfg.PROVIDER_KEYS.gemini) || []).filter(k => k && k !== "__NO_KEY__");
   const errors = [];
   for (let i = 0; i < keys.length; i++) {
     try {

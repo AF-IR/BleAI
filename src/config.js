@@ -2,6 +2,9 @@
 //  پیکربندی — همه تنظیمات از متغیرهای محیطی (Environment Variables)
 //  موتورها: z.ai (پیش‌فرض/پشتیبان نهایی — الزامی) + Gemini +
 //  OpenRouter + Groq (اختیاری، چندکلیده؛ خالی = رد می‌شوند)
+//  🛡️ طراحی «ضد کرش»: اگر هیچ متغیری تنظیم نشده باشد، ربات باز هم
+//  بالا می‌آید — با دیفالت‌های امن و فهرست MISSING_ENV فقط برای گزارش
+//  (برای ران کاملِ پاسخ‌گویی حداقل BALE_BOT_TOKEN لازم است)
 //  راهنمای کامل: README.md
 // ============================================================
 
@@ -138,7 +141,35 @@ function loadConfig() {
   if (!cfg.BALE_BOT_TOKEN) missing.push("BALE_BOT_TOKEN");
   if (!cfg.GAS_WEBAPP_URL || !cfg.GAS_DB_TOKEN) missing.push("GAS_WEBAPP_URL / GAS_DB_TOKEN");
   if (!cfg.ZAI_API_KEYS.length) missing.push("ZAI_API_KEYS");
-  if (missing.length) cfg.MISSING_ENV = missing;
+  // 🛡️ ضد کرش: حتی با متغیرهای ناقص ربات بالا می‌آید؛ MODELS هرگز خالی نمی‌ماند.
+  // اگر کلید z.ai نیست، یک مدغ سبک جای‌نگه‌دار می‌گذاریم تا کیبورد و /model سالم بمانند؛
+  // موتور در لحظه پاسخ «بدون کلید» را فول‌بک متن ثابت می‌کند (engine.askAI).
+  if (!cfg.PROVIDER_KEYS.zai.length) {
+    cfg.PROVIDER_KEYS.zai = ["__NO_KEY__"];
+  }
+  if (!cfg.MODELS.length) {
+    const fallbackId = (cfg.ZAI_MODELS && cfg.ZAI_MODELS[0]) || "glm-4.5-flash";
+    const c = ZAI_MODEL_CATALOG[fallbackId] || { name: "⚡ فلاش سبک", style: "پاسخ‌ها را کوتاه و روان ارائه بده." };
+    cfg.MODELS = [{ id: fallbackId, provider: "zai", name: c.name, style: c.style }];
+  }
+  cfg.DEFAULT_MODEL = cfg.MODELS[0];
+  cfg.MISSING_ENV = missing; // خالی = کامل
+  // گزارش وضعیت متغیرها برای پنل ادمین و لاگ‌ها (بدون فاش کردن مقادیر)
+  cfg.ENV_REPORT = {
+    missing,
+    configured: {
+      BALE_BOT_TOKEN: !!cfg.BALE_BOT_TOKEN,
+      ADMIN_CHAT_ID: !!cfg.ADMIN_CHAT_ID,
+      ADMIN_PANEL_SECRET: !!cfg.ADMIN_PANEL_SECRET,
+      GAS_WEBAPP_URL: !!cfg.GAS_WEBAPP_URL,
+      GAS_DB_TOKEN: !!cfg.GAS_DB_TOKEN,
+      ZAI_API_KEYS: cfg.ZAI_API_KEYS.length,
+      GEMINI_API_KEYS: cfg.GEMINI_API_KEYS.length,
+      OPENROUTER_API_KEYS: cfg.OPENROUTER_API_KEYS.length,
+      GROQ_API_KEYS: cfg.GROQ_API_KEYS.length,
+      PROVIDER_TOKEN: !!cfg.PROVIDER_TOKEN
+    }
+  };
   return cfg;
 }
 
