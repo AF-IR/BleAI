@@ -5,6 +5,7 @@
 //  🛡️ ضد کرش: GET همیشه ۲۰۰؛ POST همیشه ۲۰۰ (صف آپدیت قفل نشود)
 //  ⚠️ مهم: requireها «استاتیک» هستند تا باندلر ورسل فایل‌های src را
 //  داخل لامبدا کپی کند (require پویا = Cannot find module در اجرا)
+//  ⚠️ امضای هندلر: handleUpdate(update, cfg) — آپدیت اول، تنظیمات دوم
 // ============================================================
 
 const { loadConfig } = require("../src/config");
@@ -15,8 +16,7 @@ const selfheal = require("../src/selfheal");
 
 function safeConfig() {
   try {
-    const cfg = loadConfig(); // خودش مقادیر را trim می‌کند
-    return cfg;
+    return loadConfig(); // خودش مقادیر را trim می‌کند
   } catch (e) {
     console.error("[webhook] loadConfig error:", e && e.message);
     return { MISSING_ENV: ["CONFIG_ERROR: " + e.message], BALE_BOT_TOKEN: "", ADMIN_CHAT_ID: "", MODELS: [], PLANS: {} };
@@ -107,7 +107,8 @@ module.exports = async (req, res) => {
   }
 
   try {
-    await handleUpdate(cfg, req.body || {});
+    // ✅ ترتیب صحیح: آپدیت اول، تنظیمات دوم
+    await handleUpdate(req.body || {}, cfg);
   } catch (e) {
     console.error("[webhook] خطای پردازش آپدیت:", e && (e.stack || e.message));
   }
