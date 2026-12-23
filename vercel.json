@@ -1,1 +1,1 @@
-{"version": 2, "rewrites": [{"source": "/api", "destination": "/api/index"}, {"source": "/webhook", "destination": "/api/webhook"}, {"source": "/((?!api/).*)", "destination": "/index.html"}]}
+{"version": 2, "rewrites": [{"source": "/api", "destination": "/api/index"}, {"source": "/webhook", "destination": "/api/webhook"}, {"source": "/panel", "destination": "/panel.html"}, {"source": "/admin", "destination": "/panel.html"}, {"source": "/((?!api/|panel|admin).*)", "destination": "/index.html"}]}
