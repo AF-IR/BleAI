@@ -1,37 +1,26 @@
 // ============================================================
 //  Webhook بله — تابع Serverless ورسل (Vercel Function)
 //  آدرس وبهوک: https://ble-ai.vercel.app/api/webhook
-//  ✅ خودترمیم: در هر درخواست (حداکثر هر ۱۰ دقیقه) وبهوک بله بررسی
-//  و در صورت نیاز خودکار روی همین آدرس تنظیم می‌شود.
-//  🛡️ ضد کرش: GET همیشه ۲۰۰؛ POST همیشه ۲۰۰ (صف آپدیت قفل نشود).
+//  ✅ خودترمیم: وبهوک بله خودکار بررسی/تنظیم می‌شود (هر ۱۰ دقیقه)
+//  🛡️ ضد کرش: GET همیشه ۲۰۰؛ POST همیشه ۲۰۰ (صف آپدیت قفل نشود)
+//  ⚠️ مهم: requireها «استاتیک» هستند تا باندلر ورسل فایل‌های src را
+//  داخل لامبدا کپی کند (require پویا = Cannot find module در اجرا)
 // ============================================================
 
-function safeRequire(path) {
-  try { return { mod: require(path), err: null }; }
-  catch (e) { console.error("[webhook] require failed:", path, e && e.message); return { mod: null, err: e }; }
-}
+const { loadConfig } = require("../src/config");
+const { handleUpdate } = require("../src/handler");
+const bale = require("../src/bale");
+const store = require("../src/store");
+const selfheal = require("../src/selfheal");
 
 function safeConfig() {
-  const { mod, err } = safeRequire("../src/config");
-  if (mod && typeof mod.loadConfig === "function") {
-    try {
-      const cfg = mod.loadConfig();
-      if (typeof cfg.BALE_BOT_TOKEN === "string") cfg.BALE_BOT_TOKEN = cfg.BALE_BOT_TOKEN.trim();
-      if (typeof cfg.GAS_WEBAPP_URL === "string") cfg.GAS_WEBAPP_URL = cfg.GAS_WEBAPP_URL.trim();
-      if (typeof cfg.GAS_DB_TOKEN === "string") cfg.GAS_DB_TOKEN = cfg.GAS_DB_TOKEN.trim();
-      const missing = [];
-      if (!cfg.BALE_BOT_TOKEN) missing.push("BALE_BOT_TOKEN");
-      if (!cfg.GAS_WEBAPP_URL || !cfg.GAS_DB_TOKEN) missing.push("GAS_WEBAPP_URL / GAS_DB_TOKEN");
-      if (!cfg.ZAI_API_KEYS || !cfg.ZAI_API_KEYS.length) missing.push("ZAI_API_KEYS");
-      cfg.MISSING_ENV = missing;
-      cfg.__configSource = "loaded";
-      return cfg;
-    } catch (e) {
-      console.error("[webhook] loadConfig error:", e && e.message);
-      return { MISSING_ENV: ["CONFIG_ERROR: " + e.message], BALE_BOT_TOKEN: "", ADMIN_CHAT_ID: "", __configSource: "loadConfig-threw: " + e.message };
-    }
+  try {
+    const cfg = loadConfig(); // خودش مقادیر را trim می‌کند
+    return cfg;
+  } catch (e) {
+    console.error("[webhook] loadConfig error:", e && e.message);
+    return { MISSING_ENV: ["CONFIG_ERROR: " + e.message], BALE_BOT_TOKEN: "", ADMIN_CHAT_ID: "", MODELS: [], PLANS: {} };
   }
-  return { MISSING_ENV: ["CONFIG_REQUIRE_FAILED"], BALE_BOT_TOKEN: "", ADMIN_CHAT_ID: "", __configSource: "require-failed: " + (err && err.message) };
 }
 
 function envReportText(cfg, memoryMode) {
@@ -48,19 +37,17 @@ let bootReported = false;
 
 function trySelfHeal(cfg, req) {
   try {
-    const { mod: selfheal } = safeRequire("../src/selfheal");
-    if (!selfheal) return;
     const host = (req.headers && (req.headers["x-forwarded-host"] || req.headers.host)) || process.env.VERCEL_PROJECT_PRODUCTION_URL || "";
     selfheal.ensureWebhook(cfg, String(host)).catch(e => console.error("[webhook] selfheal:", e && e.message));
-  } catch (e) { console.error("[webhook] selfheal load:", e && e.message); }
+  } catch (e) { console.error("[webhook] selfheal:", e && e.message); }
 }
 
 module.exports = async (req, res) => {
-  // ---------- GET ----------
+  // ---------- GET: وضعیت (همیشه ۲۰۰) ----------
   if (req.method === "GET") {
     const cfg = safeConfig();
 
-    // عیب‌یابی: ?debug=<رمز پنل> — فقط نام و طول متغیرها (بدون مقدار)
+    // عیب‌یابی: ?debug=<رمز پنل> — فقط نام/طول متغیرها (بدون مقدار)
     if (req.query && req.query.debug) {
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
@@ -72,22 +59,13 @@ module.exports = async (req, res) => {
         const v = process.env[k];
         report[k] = v === undefined ? "UNDEFINED" : { len: String(v).length };
       }
-      return res.status(200).json({
-        ok: true,
-        configSource: cfg.__configSource,
-        missing: cfg.MISSING_ENV,
-        envTotalKeys: Object.keys(process.env).length,
-        node: process.version,
-        deploymentId: process.env.VERCEL_DEPLOYMENT_ID,
-        report
-      });
+      return res.status(200).json({ ok: true, configSource: "static-require", missing: cfg.MISSING_ENV, node: process.version, deploymentId: process.env.VERCEL_DEPLOYMENT_ID, report });
     }
 
     try {
       trySelfHeal(cfg, req);
       const missing = cfg.MISSING_ENV || [];
-      const { mod: store } = safeRequire("../src/store");
-      const memMode = store && typeof store.isMemoryMode === "function" ? store.isMemoryMode(cfg) : true;
+      const memMode = store.isMemoryMode(cfg);
       let text = "🤖 ربات هوش مصنوعی Free_AIBot (بله) — وبهوک فعال است.";
       if (missing.length) text += "\n⚠️ وضعیت: ناقص — " + missing.join(", ");
       else text += "\n✅ وضعیت: کامل — توکن ربات، کلیدها و دیتابیس تنظیم شده‌اند.";
@@ -109,6 +87,7 @@ module.exports = async (req, res) => {
   const cfg = safeConfig();
   trySelfHeal(cfg, req);
 
+  // امنیت: سکرت اختیاری وبهوک
   if (cfg.WEBHOOK_SECRET) {
     const provided = (req.query && req.query.secret) || "";
     if (provided !== cfg.WEBHOOK_SECRET) {
@@ -117,27 +96,18 @@ module.exports = async (req, res) => {
     }
   }
 
-  const { mod: store } = safeRequire("../src/store");
-  const memMode = store && typeof store.isMemoryMode === "function" ? store.isMemoryMode(cfg) : true;
+  const memMode = store.isMemoryMode(cfg);
 
   if (cfg.MISSING_ENV && cfg.MISSING_ENV.length) {
     console.error("[webhook] متغیرهای محیطی تنظیم نشده:", cfg.MISSING_ENV.join(", "));
     if (!bootReported && cfg.BALE_BOT_TOKEN && cfg.ADMIN_CHAT_ID) {
       bootReported = true;
-      try {
-        const { mod: bale } = safeRequire("../src/bale");
-        if (bale) await bale.sendMessage(cfg, cfg.ADMIN_CHAT_ID, envReportText(cfg, memMode));
-      } catch { /* noop */ }
+      try { await bale.sendMessage(cfg, cfg.ADMIN_CHAT_ID, envReportText(cfg, memMode)); } catch { /* noop */ }
     }
   }
 
   try {
-    const { mod: handler, err } = safeRequire("../src/handler");
-    if (handler && typeof handler.handleUpdate === "function") {
-      await handler.handleUpdate(cfg, req.body || {});
-    } else {
-      console.error("[webhook] handler در دسترس نیست:", err && err.message);
-    }
+    await handleUpdate(cfg, req.body || {});
   } catch (e) {
     console.error("[webhook] خطای پردازش آپدیت:", e && (e.stack || e.message));
   }
