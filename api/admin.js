@@ -3,15 +3,17 @@
 //  POST { action, params } + هدر x-admin-secret = ADMIN_PANEL_SECRET
 //  GET  → وضعیت سرویس (بدون فاش کردن هیچ مقداری)
 //  🛡️ ضد کرش + ضد بروت‌فورس: ۵ تلاش ناموفق در ۱۰ دقیقه → قفل موقت
+//  ⚠️ requireها استاتیک‌اند تا ورسل فایل‌های src را باندل کند.
 // ============================================================
 
+const { loadConfig } = require("../src/config");
+const admin = require("../src/admin");
+
 function safeConfig() {
-  try {
-    const { loadConfig } = require("../src/config");
-    return loadConfig();
-  } catch (e) {
+  try { return loadConfig(); }
+  catch (e) {
     console.error("[api/admin] config error:", e && e.message);
-    return { MISSING_ENV: ["ADMIN_PANEL_SECRET"], ADMIN_PANEL_SECRET: "" };
+    return { MISSING_ENV: ["CONFIG_ERROR"], ADMIN_PANEL_SECRET: (process.env.ADMIN_PANEL_SECRET || "").trim() };
   }
 }
 
@@ -36,7 +38,6 @@ module.exports = async (req, res) => {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
 
-  // GET: وضعیت سرویس — بدون نیاز به رمز، بدون فاش کردن مقدار
   if (req.method === "GET") {
     const cfg = safeConfig();
     return res.status(200).json({
@@ -74,7 +75,6 @@ module.exports = async (req, res) => {
   if (!action) return res.status(400).json({ ok: false, error: "action لازم است" });
 
   try {
-    const admin = require("../src/admin");
     const out = await admin.handleAction(cfg, action, body.params || {});
     return res.status(200).json(out);
   } catch (e) {
