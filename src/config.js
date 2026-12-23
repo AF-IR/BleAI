@@ -4,11 +4,11 @@
 //  OpenRouter + Groq (اختیاری، چندکلیده؛ خالی = رد می‌شوند)
 //  🛡️ طراحی «ضد کرش»: اگر هیچ متغیری تنظیم نشده باشد، ربات باز هم
 //  بالا می‌آید — با دیفالت‌های امن و فهرست MISSING_ENV فقط برای گزارش
-//  ✅ همه مقادیر رشته‌ای trim می‌شوند (فاصله/خط جدید کپی‌پیست = باگ خاموش)
+//  (برای ران کاملِ پاسخ‌گویی حداقل BALE_BOT_TOKEN لازم است)
 //  راهنمای کامل: README.md
 // ============================================================
 
-// پاکسازی فاصله/خط جدید ابتدا و انتها + حذف کوتیشن احاطه‌کننده
+// پاکسازی فاصله/خط جدید/کوتیشن احاطه‌کننده (کپی‌پیست از فایل env = باگ خاموش)
 const clean = (v) => {
   if (v === undefined || v === null) return "";
   let s = String(v).trim();
@@ -52,6 +52,7 @@ const EXTRA_ENGINES = [
 ];
 
 // ساخت فهرست حالت‌های پاسخ‌گویی بر اساس کلیدهای موجود
+// (کاربر هر حالتی را انتخاب کند، در صورت قطعی خودکار به حالت‌های دیگر و در نهایت z.ai سوئیچ می‌شود)
 function buildModels(cfg) {
   const out = [];
   for (const id of cfg.ZAI_MODELS) {
@@ -66,10 +67,10 @@ function buildModels(cfg) {
   return out;
 }
 
-// ---------- پلن‌های اشتراک (مبلغ به ریال برای فاکتور بله) ----------
+// پلن‌های اشتراک — مبالغ به تومان؛ مبلغ فاکتور (ریال) خودکار محاسبه می‌شود
 const PLANS = {
-  monthly: { id: "monthly", title: "💎 اشتراک ماهانه", description: "یک ماه پیام نامحدود + پاسخ مفصل + ساخت تصویر", priceToman: 49000, priceRial: 490000, days: 30 },
-  yearly: { id: "yearly", title: "👑 اشتراک سالانه", description: "یک سال پیام نامحدود + پاسخ مفصل + ساخت تصویر (۲ ماه هدیه)", priceToman: 490000, priceRial: 4900000, days: 365 }
+  monthly: { id: "monthly", title: "اشتراک نامحدود ماهانه", description: "دسترسی نامحدود یک‌ماهه (۳۰ روز) + پاسخ‌های مفصل‌تر + ساخت تصویر", days: 30, priceToman: 35000, priceRial: 350000 },
+  yearly: { id: "yearly", title: "اشتراک نامحدود سالانه", description: "دسترسی نامحدود یک‌ساله (۳۶۵ روز) + ساخت تصویر — چند برابر مقرون‌به‌صرفه", days: 365, priceToman: 350000, priceRial: 3500000 }
 };
 
 function loadConfig() {
@@ -77,6 +78,7 @@ function loadConfig() {
     // --- الزامی ---
     BALE_BOT_TOKEN: clean(process.env.BALE_BOT_TOKEN),
     ADMIN_CHAT_ID: clean(process.env.ADMIN_CHAT_ID),
+    // رمز پنل مدیریت (سکرت) — بدون این رمز، /panel باز نمی‌شود
     ADMIN_PANEL_SECRET: clean(process.env.ADMIN_PANEL_SECRET),
     // لایه دیتابیس: Google Apps Script Web App → Google Sheets
     GAS_WEBAPP_URL: clean(process.env.GAS_WEBAPP_URL),
@@ -99,7 +101,7 @@ function loadConfig() {
     OPENROUTER_API_URL: "https://openrouter.ai/api/v1/chat/completions",
     GROQ_API_URL: "https://api.groq.com/openai/v1/chat/completions",
 
-    // --- مدل‌های z.ai ---
+    // --- مدل‌های z.ai (ارزان‌ترین اول = پیش‌فرض؛ حتی در شلوغی پاسخ می‌دهد) ---
     ZAI_MODELS: list(process.env.ZAI_CHAT_MODELS, ["glm-4.5-flash", "glm-4.7-flash"]),
 
     // --- سیاست‌ها ---
@@ -111,18 +113,20 @@ function loadConfig() {
     TEMPERATURE: 0.7,
 
     // --- ساخت تصویر ---
+    // IMAGE_PROVIDER: auto (اول z.ai، در خطا خودکار سرویس رایگان) | zai | pollinations
     IMAGE_PROVIDER: str(process.env.IMAGE_PROVIDER, "auto"),
     ZAI_IMAGE_MODEL: str(process.env.ZAI_IMAGE_MODEL, "glm-image"),
     ZAI_IMAGE_SIZE: str(process.env.ZAI_IMAGE_SIZE, "1280x1280"),
-    GEMINI_IMAGE_MODEL: str(process.env.GEMINI_IMAGE_MODEL, "gemini-2.5-flash-image"),
-    IMAGE_QUALITY: str(process.env.IMAGE_QUALITY, "standard"),
+    GEMINI_IMAGE_MODEL: str(process.env.GEMINI_IMAGE_MODEL, "gemini-2.5-flash-image"), // Nano Banana — رایگان با GEMINI_API_KEYS
+    IMAGE_QUALITY: str(process.env.IMAGE_QUALITY, "standard"), // standard=سریع | hd=باکیفیت‌تر
     IMAGE_API_BASE: "https://image.pollinations.ai/prompt/",
-    IMAGE_SIZE: str(process.env.IMAGE_SIZE, "1024x1024"),
+    IMAGE_SIZE: str(process.env.IMAGE_SIZE, "1024x1024"), // ابعاد سرویس رایگان پشتیبان
 
     // --- امنیت وبهوک (اختیاری) ---
     WEBHOOK_SECRET: clean(process.env.BALE_WEBHOOK_SECRET),
 
     // --- کانال‌های اسپانسر اولیه (اختیاری — JSON) ---
+    // مثال: [{"id":"@mychannel","name":"کانال حامی","link":"https://ble.ir/join/..."}]
     ENV_CHANNELS: (() => {
       try { return JSON.parse(clean(process.env.SPONSOR_CHANNELS) || "[]"); } catch { return []; }
     })(),
@@ -138,15 +142,21 @@ function loadConfig() {
     groq: cfg.GROQ_API_KEYS
   };
 
+  // حالت‌های پاسخ‌گویی بر اساس کلیدهای موجود + پیش‌فرض = ارزان‌ترین z.ai
   cfg.MODELS = buildModels(cfg);
+  cfg.DEFAULT_MODEL = cfg.MODELS[0];
   cfg.PLANS = PLANS;
 
   const missing = [];
   if (!cfg.BALE_BOT_TOKEN) missing.push("BALE_BOT_TOKEN");
   if (!cfg.GAS_WEBAPP_URL || !cfg.GAS_DB_TOKEN) missing.push("GAS_WEBAPP_URL / GAS_DB_TOKEN");
   if (!cfg.ZAI_API_KEYS.length) missing.push("ZAI_API_KEYS");
-  // 🛡️ ضد کرش: حتی با متغیرهای ناقص ربات بالا می‌آید
-  if (!cfg.PROVIDER_KEYS.zai.length) cfg.PROVIDER_KEYS.zai = ["__NO_KEY__"];
+  // 🛡️ ضد کرش: حتی با متغیرهای ناقص ربات بالا می‌آید؛ MODELS هرگز خالی نمی‌ماند.
+  // اگر کلید z.ai نیست، یک مدل سبک جای‌نگه‌دار می‌گذاریم تا کیبورد و /model سالم بمانند؛
+  // موتور در لحظه پاسخ «بدون کلید» را فول‌بک متن ثابت می‌کند (engine.askAI).
+  if (!cfg.PROVIDER_KEYS.zai.length) {
+    cfg.PROVIDER_KEYS.zai = ["__NO_KEY__"];
+  }
   if (!cfg.MODELS.length) {
     const fallbackId = (cfg.ZAI_MODELS && cfg.ZAI_MODELS[0]) || "glm-4.5-flash";
     const c = ZAI_MODEL_CATALOG[fallbackId] || { name: "⚡ فلاش سبک", style: "پاسخ‌ها را کوتاه و روان ارائه بده." };
@@ -154,8 +164,26 @@ function loadConfig() {
   }
   cfg.DEFAULT_MODEL = cfg.MODELS[0];
   cfg.MISSING_ENV = missing; // خالی = کامل
-  cfg.ENV_REPORT = { missing, configured: missing.length === 0 };
+  // گزارش وضعیت متغیرها برای پنل ادمین و لاگ‌ها (بدون فاش کردن مقادیر)
+  cfg.ENV_REPORT = {
+    missing,
+    configured: {
+      BALE_BOT_TOKEN: !!cfg.BALE_BOT_TOKEN,
+      ADMIN_CHAT_ID: !!cfg.ADMIN_CHAT_ID,
+      ADMIN_PANEL_SECRET: !!cfg.ADMIN_PANEL_SECRET,
+      GAS_WEBAPP_URL: !!cfg.GAS_WEBAPP_URL,
+      GAS_DB_TOKEN: !!cfg.GAS_DB_TOKEN,
+      ZAI_API_KEYS: cfg.ZAI_API_KEYS.length,
+      GEMINI_API_KEYS: cfg.GEMINI_API_KEYS.length,
+      OPENROUTER_API_KEYS: cfg.OPENROUTER_API_KEYS.length,
+      GROQ_API_KEYS: cfg.GROQ_API_KEYS.length,
+      PROVIDER_TOKEN: !!cfg.PROVIDER_TOKEN
+    }
+  };
   return cfg;
 }
 
-module.exports = { loadConfig, PLANS, ZAI_MODEL_CATALOG, EXTRA_ENGINES };
+// فهرست پایه (فقط z.ai) — برای سازگاری؛ فهرست واقعی همیشه cfg.MODELS است
+const MODELS = Object.keys(ZAI_MODEL_CATALOG).map(id => ({ id, provider: "zai", name: ZAI_MODEL_CATALOG[id].name, style: ZAI_MODEL_CATALOG[id].style }));
+
+module.exports = { loadConfig, buildModels, ZAI_MODEL_CATALOG, PLANS, MODELS };
