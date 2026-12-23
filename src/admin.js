@@ -4,19 +4,14 @@
 //  ✅ منطبق با API واقعی src/store.js:
 //     allUsers / allUserIds / allPayments / getChannels / setChannels / ping
 //  آمار به‌صورت محلی از روی کاربران و پرداخت‌ها محاسبه می‌شود.
-//  🛡️ ضد کرش: بدون متغیرها هم پنل بالا می‌آید و پیام راهنما می‌دهد.
+//  ⚠️ requireها استاتیک‌اند تا باندلر ورسل همه فایل‌ها را شامل کند.
 // ============================================================
 
 const policies = require("./policies");
 const jalali = require("./jalali");
-
-function deps() {
-  const out = {};
-  try { out.store = require("./store"); } catch (e) { out.store = null; console.error("[admin] store load:", e.message); }
-  try { out.bale = require("./bale"); } catch (e) { out.bale = null; console.error("[admin] bale load:", e.message); }
-  try { out.selfheal = require("./selfheal"); } catch (e) { out.selfheal = null; }
-  return out;
-}
+const store = require("./store");
+const bale = require("./bale");
+const selfheal = require("./selfheal");
 
 // فراخوانی مستقیم API بله (متدهایی مثل setWebhook که در bale.js نیستند)
 async function baleRaw(cfg, method, payload) {
@@ -36,7 +31,7 @@ async function baleRaw(cfg, method, payload) {
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 // ---------- آمار (محاسبه محلی — مثل /stats خود ربات) ----------
-async function computeStats(cfg, store) {
+async function computeStats(cfg) {
   const users = await store.allUsers(cfg);
   const todayStr = jalali.tehranDateStr(Date.now());
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -65,7 +60,7 @@ async function computeStats(cfg, store) {
 }
 
 // ---------- انتخاب گیرندگان پیام گروهی ----------
-async function selectTargets(cfg, store, audience, count, chatIds) {
+async function selectTargets(cfg, audience, count, chatIds) {
   let users = [];
   if (Array.isArray(chatIds) && chatIds.length) {
     users = chatIds.map(id => ({ chat_id: String(id) }));
@@ -80,7 +75,6 @@ async function selectTargets(cfg, store, audience, count, chatIds) {
     } else if (audience === "last_n") {
       users = users.slice().sort((a, b) => (Number(b.last_message_time) || 0) - (Number(a.last_message_time) || 0));
     }
-    // first_n و all: ترتیب ثبت‌نام
   }
   const n = Number(count) || 0;
   if (n > 0) users = users.slice(0, n);
@@ -89,8 +83,6 @@ async function selectTargets(cfg, store, audience, count, chatIds) {
 
 // ---------- ارسال گروهی دسته‌ای ----------
 async function broadcast(cfg, opts) {
-  const { store, bale } = deps();
-  if (!store || !bale) return { ok: false, error: "ماژول‌های ربات در دسترس نیستند" };
   if (!cfg.BALE_BOT_TOKEN) return { ok: false, error: "BALE_BOT_TOKEN تنظیم نشده — ارسال ممکن نیست" };
 
   const text = String(opts.text || "").trim();
@@ -98,7 +90,7 @@ async function broadcast(cfg, opts) {
   if (!text && !photoUrl) return { ok: false, error: "متن یا لینک تصویر لازم است" };
   if (photoUrl && !/^https?:\/\//i.test(photoUrl)) return { ok: false, error: "لینک تصویر باید با http(s) شروع شود" };
 
-  const targets = await selectTargets(cfg, store, opts.audience || "all", opts.count, opts.chatIds);
+  const targets = await selectTargets(cfg, opts.audience || "all", opts.count, opts.chatIds);
   if (!targets.length) return { ok: false, error: "هیچ گیرنده‌ای با این فیلتر پیدا نشد" };
 
   const skip = Math.max(0, Number(opts.skip) || 0);
@@ -155,26 +147,21 @@ function userSummary(u) {
 // ---------- اکشن اصلی ----------
 async function handleAction(cfg, action, p) {
   p = p || {};
-  const { store, bale, selfheal } = deps();
-  const needStore = () => { if (!store) throw new Error("ماژول دیتابیس در دسترس نیست"); };
 
   switch (action) {
     case "status": {
-      const memory = store ? store.isMemoryMode(cfg) : true;
       return {
         ok: true,
         bot: { username: cfg.BOT_USERNAME, tokenSet: !!cfg.BALE_BOT_TOKEN },
-        env: { missing: cfg.MISSING_ENV || [], memoryDb: memory },
+        env: { missing: cfg.MISSING_ENV || [], memoryDb: store.isMemoryMode(cfg) },
         engines: (cfg.MODELS || []).map(m => ({ id: m.id, provider: m.provider, name: m.name })),
         settings: { freeDailyLimit: cfg.FREE_DAILY_LIMIT, referralProDays: cfg.REFERRAL_PRO_DAYS, plans: cfg.PLANS }
       };
     }
     case "stats": {
-      needStore();
-      return { ok: true, stats: await computeStats(cfg, store) };
+      return { ok: true, stats: await computeStats(cfg) };
     }
     case "db_ping": {
-      needStore();
       try {
         const r = await store.ping(cfg);
         return { ok: true, ping: r, memoryMode: store.isMemoryMode(cfg) };
@@ -183,14 +170,12 @@ async function handleAction(cfg, action, p) {
       }
     }
     case "db_repair": {
-      needStore();
       const n = await store.repairDates(cfg);
       return { ok: true, repaired: n };
     }
 
     // ----- کاربران -----
     case "users": {
-      needStore();
       let users = await store.allUsers(cfg);
       const q = String(p.q || "").trim();
       if (q) users = users.filter(u => String(u.chat_id).includes(q) || String(u.invite_code || "").includes(q.toUpperCase()));
@@ -206,13 +191,11 @@ async function handleAction(cfg, action, p) {
       return { ok: true, total: users.length, users: users.slice(offset, offset + limit).map(userSummary) };
     }
     case "user_get": {
-      needStore();
       if (!p.chatId) return { ok: false, error: "chatId لازم است" };
       const u = await store.getUser(cfg, String(p.chatId));
       return { ok: true, user: userSummary(u), raw: u };
     }
     case "user_grant": {
-      needStore();
       if (!p.chatId) return { ok: false, error: "chatId لازم است" };
       const days = Number(p.days) || 30;
       const planType = p.planType === "yearly" ? "yearly" : "monthly";
@@ -220,13 +203,12 @@ async function handleAction(cfg, action, p) {
       const { expiryStr, daysLeft } = jalali.computeNewExpiry(u.subscription, u.expiry_date, days, Date.now());
       u.subscription = "premium"; u.plan_type = planType; u.expiry_date = expiryStr;
       await store.saveUser(cfg, u);
-      if (bale && cfg.BALE_BOT_TOKEN) {
+      if (cfg.BALE_BOT_TOKEN) {
         try { await bale.sendMessage(cfg, p.chatId, `🎉 اشتراک پرو شما فعال شد!\n📅 اعتبار تا: ${jalali.formatJalali(expiryStr)} (${jalali.toPersianDigits(daysLeft)} روز)`); } catch {}
       }
       return { ok: true, expiry: jalali.formatJalali(expiryStr), daysLeft };
     }
     case "user_revoke": {
-      needStore();
       if (!p.chatId) return { ok: false, error: "chatId لازم است" };
       const u = await store.getUser(cfg, String(p.chatId));
       u.subscription = "free"; u.expiry_date = ""; u.plan_type = "";
@@ -234,7 +216,6 @@ async function handleAction(cfg, action, p) {
       return { ok: true };
     }
     case "user_reset_quota": {
-      needStore();
       if (!p.chatId) return { ok: false, error: "chatId لازم است" };
       const u = await store.getUser(cfg, String(p.chatId));
       u.daily_used = 0; u.last_date = null; u.last_message_time = 0;
@@ -244,7 +225,6 @@ async function handleAction(cfg, action, p) {
 
     // ----- پیام‌ها -----
     case "send_single": {
-      if (!bale) return { ok: false, error: "ماژول بله در دسترس نیست" };
       if (!cfg.BALE_BOT_TOKEN) return { ok: false, error: "BALE_BOT_TOKEN تنظیم نشده" };
       if (!p.chatId || (!p.text && !p.photoUrl)) return { ok: false, error: "chatId و متن یا تصویر لازم است" };
       const res = p.photoUrl
@@ -253,21 +233,18 @@ async function handleAction(cfg, action, p) {
       return { ok: !!(res && res.ok), error: res && !res.ok ? String(res.error || res.description || "خطای بله") : undefined };
     }
     case "broadcast_preview": {
-      needStore();
-      const targets = await selectTargets(cfg, store, p.audience || "all", p.count, p.chatIds);
+      const targets = await selectTargets(cfg, p.audience || "all", p.count, p.chatIds);
       return { ok: true, count: targets.length, sample: targets.slice(0, 10).map(u => String(u.chat_id)) };
     }
     case "broadcast": {
       return await broadcast(cfg, p);
     }
 
-    // ----- کانال‌های اسپانسر (API واقعی: getChannels / setChannels) -----
+    // ----- کانال‌های اسپانسر -----
     case "channels_list": {
-      needStore();
       return { ok: true, channels: await store.getChannels(cfg) };
     }
     case "channel_add": {
-      needStore();
       if (!p.id || !p.name || !p.link) return { ok: false, error: "id و name و link لازم است" };
       const channels = await store.getChannels(cfg);
       if (channels.some(c => String(c.id) === String(p.id))) return { ok: false, error: "این کانال قبلاً ثبت شده" };
@@ -276,7 +253,6 @@ async function handleAction(cfg, action, p) {
       return { ok: true };
     }
     case "channel_remove": {
-      needStore();
       if (!p.id) return { ok: false, error: "id لازم است" };
       const channels = (await store.getChannels(cfg)).filter(c => String(c.id) !== String(p.id));
       await store.setChannels(cfg, channels);
@@ -307,7 +283,6 @@ async function handleAction(cfg, action, p) {
       return { ok: !!(r && r.ok), error: r && !r.ok ? String(r.error || r.description || "خطا") : undefined };
     }
     case "webhook_auto": {
-      if (!selfheal) return { ok: false, error: "ماژول selfheal در دسترس نیست" };
       const r = await selfheal.ensureWebhook(cfg, p.host || process.env.VERCEL_PROJECT_PRODUCTION_URL || "");
       return r || { ok: false, error: "نتیجه‌ای برنگشت" };
     }
