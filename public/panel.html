@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>🛠 پنل مدیریت Free_AIBot</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Tahoma, "Segoe UI", Arial, sans-serif; background: #0d1117; color: #e6edf3; margin: 0; }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 16px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 0; flex-wrap: wrap; }
+  header h1 { font-size: 20px; margin: 0; }
+  .card { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 18px; margin-bottom: 14px; }
+  .muted { color: #8b949e; font-size: 12px; }
+  .ok { color: #3fb950; } .warn { color: #d29922; } .err { color: #f85149; }
+  input, select, textarea {
+    width: 100%; padding: 10px 12px; background: #0d1117; color: #e6edf3;
+    border: 1px solid #30363d; border-radius: 8px; font-family: inherit; font-size: 14px; margin: 4px 0 10px;
+  }
+  textarea { min-height: 90px; resize: vertical; }
+  label { font-size: 13px; color: #8b949e; }
+  button {
+    padding: 10px 18px; background: #238636; color: #fff; border: 0; border-radius: 8px;
+    font-family: inherit; font-size: 14px; cursor: pointer; font-weight: bold;
+  }
+  button:hover { filter: brightness(1.12); }
+  button.sec { background: #30363d; } button.danger { background: #da3633; } button.blue { background: #1f6feb; }
+  button:disabled { opacity: .5; cursor: wait; }
+  nav { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+  nav button { background: #21262d; font-weight: normal; }
+  nav button.active { background: #1f6feb; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .stat { background: #0d1117; border: 1px solid #30363d; border-radius: 10px; padding: 14px; text-align: center; }
+  .stat b { display: block; font-size: 24px; margin-bottom: 4px; color: #58a6ff; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 8px 6px; border-bottom: 1px solid #21262d; text-align: right; }
+  th { color: #8b949e; font-weight: normal; }
+  tr:hover td { background: #1c2128; }
+  .tag { padding: 2px 8px; border-radius: 20px; font-size: 11px; }
+  .tag.free { background: #30363d; } .tag.premium { background: #238636; } .tag.referral_pro { background: #1f6feb; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+  .row > div { flex: 1; min-width: 140px; }
+  #toast {
+    position: fixed; bottom: 16px; right: 16px; left: 16px; max-width: 480px; margin: auto;
+    padding: 12px 16px; border-radius: 10px; display: none; z-index: 99; font-size: 14px;
+    background: #161b22; border: 1px solid #30363d; box-shadow: 0 8px 30px rgba(0,0,0,.5);
+  }
+  .hidden { display: none !important; }
+  code { background: #30363d; padding: 2px 6px; border-radius: 5px; direction: ltr; display: inline-block; font-size: 12px; }
+  .preview-img { max-width: 200px; max-height: 140px; border-radius: 8px; border: 1px solid #30363d; margin-top: 6px; }
+  .actions button { padding: 4px 10px; font-size: 12px; margin: 1px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ========== صفحه ورود ========== -->
+  <div id="loginBox" class="card" style="max-width:420px;margin:60px auto">
+    <h1 style="font-size:20px">🛠 پنل مدیریت Free_AIBot</h1>
+    <p class="muted">رمز پنل = مقدار متغیر <code>ADMIN_PANEL_SECRET</code> در ورسل</p>
+    <label>رمز پنل</label>
+    <input type="password" id="secret" placeholder="••••••••" onkeydown="if(event.key==='Enter')login()">
+    <button onclick="login()" id="loginBtn" style="width:100%">🔓 ورود</button>
+    <p id="loginErr" class="err" style="font-size:13px"></p>
+  </div>
+
+  <!-- ========== پنل اصلی ========== -->
+  <div id="panel" class="hidden">
+    <header>
+      <h1>🛠 پنل مدیریت <span class="muted">Free_AIBot</span></h1>
+      <div>
+        <span id="envBadge" class="muted"></span>
+        <button class="sec" onclick="logout()">خروج</button>
+      </div>
+    </header>
+
+    <nav id="nav">
+      <button data-t="dash" class="active" onclick="tab('dash')">📊 داشبورد</button>
+      <button data-t="users" onclick="tab('users')">👥 کاربران</button>
+      <button data-t="cast" onclick="tab('cast')">📣 پیام گروهی</button>
+      <button data-t="single" onclick="tab('single')">✉️ پیام تکی</button>
+      <button data-t="channels" onclick="tab('channels')">📢 کانال‌ها</button>
+      <button data-t="hook" onclick="tab('hook')">🔗 وبهوک</button>
+    </nav>
+
+    <!-- داشبورد -->
+    <section id="t-dash">
+      <div class="card">
+        <div class="grid" id="statsGrid"><p class="muted">در حال بارگذاری…</p></div>
+        <p class="muted" id="statsDate"></p>
+        <button class="sec" onclick="loadStats()">🔄 به‌روزرسانی</button>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">⚙️ وضعیت تنظیمات</h3>
+        <div id="statusBox" class="muted">…</div>
+      </div>
+    </section>
+
+    <!-- کاربران -->
+    <section id="t-users" class="hidden">
+      <div class="card">
+        <div class="row">
+          <div><label>جستجو (آیدی چت / کد دعوت)</label><input id="uq" placeholder="مثلاً 123456"></div>
+          <div><label>فیلتر سطح</label>
+            <select id="utier"><option value="all">همه</option><option value="free">رایگان</option><option value="pro">پرو / دعوتی</option></select>
+          </div>
+          <div style="flex:0"><button onclick="loadUsers(0)">🔍 جستجو</button></div>
+        </div>
+        <p class="muted" id="usersCount"></p>
+        <div style="overflow-x:auto"><table>
+          <thead><tr><th>آیدی چت</th><th>سطح</th><th>پیام امروز</th><th>کل پیام</th><th>دعوت</th><th>آخرین فعالیت</th><th>عملیات</th></tr></thead>
+          <tbody id="usersBody"></tbody>
+        </table></div>
+        <div style="margin-top:10px">
+          <button class="sec" id="uPrev" onclick="loadUsers(userOffset-50)">قبلی</button>
+          <button class="sec" id="uNext" onclick="loadUsers(userOffset+50)">بعدی</button>
+        </div>
+      </div>
+      <div class="card hidden" id="userDetail">
+        <h3 style="margin-top:0">👤 جزئیات کاربر <code id="udId"></code></h3>
+        <div id="udInfo" class="muted" style="line-height:2"></div>
+        <div class="row" style="margin-top:10px">
+          <div><label>اعطای اشتراک (روز)</label><input id="udDays" type="number" value="30"></div>
+          <div><label>نوع پلن</label><select id="udPlan"><option value="monthly">ماهانه</option><option value="yearly">سالانه</option></select></div>
+          <div style="flex:0"><button onclick="grant()">💎 اعطا</button></div>
+          <div style="flex:0"><button class="danger" onclick="revoke()">لغو اشتراک</button></div>
+          <div style="flex:0"><button class="blue" onclick="resetQuota()">♻️ ریست سهمیه</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- پیام گروهی -->
+    <section id="t-cast" class="hidden">
+      <div class="card">
+        <h3 style="margin-top:0">📣 ارسال پیام گروهی</h3>
+        <div class="row">
+          <div><label>مخاطبان</label>
+            <select id="cAudience">
+              <option value="all">همه کاربران</option>
+              <option value="free">فقط رایگان</option>
+              <option value="premium">فقط پرو / دعوتی</option>
+              <option value="first_n">N نفر اول</option>
+              <option value="inactive">غیرفعال (۷ روز)</option>
+              <option value="manual">آیدی‌های دستی</option>
+            </select>
+          </div>
+          <div><label>حداکثر تعداد گیرنده (۰ = همه)</label><input id="cCount" type="number" value="0" min="0"></div>
+        </div>
+        <div id="cManualBox" class="hidden">
+          <label>آیدی‌های چت (با کاما یا خط جدید جدا کنید)</label>
+          <textarea id="cManual" placeholder="123456, 789012"></textarea>
+        </div>
+        <label>متن پیام (اختیاری اگر تصویر دارید)</label>
+        <textarea id="cText" placeholder="متن پیام گروهی…"></textarea>
+        <label>🖼 لینک مستقیم تصویر (اختیاری — با https شروع شود)</label>
+        <input id="cPhoto" placeholder="https://example.com/image.jpg" oninput="previewImg()">
+        <img id="cPreview" class="preview-img hidden" alt="پیش‌نمایش">
+        <p class="muted">اگر تصویر بدهید، پیام به‌صورت عکس + کپشن ارسال می‌شود. حداکثر ۲۰۰ گیرنده در هر اجرا (برای بقیه دوباره اجرا کنید).</p>
+        <button class="sec" onclick="castPreview()">👁 پیش‌شمارش گیرندگان</button>
+        <button class="danger" onclick="castSend()" id="castBtn">🚀 ارسال گروهی</button>
+        <div id="castResult" style="margin-top:10px;line-height:2"></div>
+      </div>
+    </section>
+
+    <!-- پیام تکی -->
+    <section id="t-single" class="hidden">
+      <div class="card">
+        <h3 style="margin-top:0">✉️ ارسال پیام به یک کاربر</h3>
+        <label>آیدی چت گیرنده</label><input id="sChat" placeholder="123456">
+        <label>متن</label><textarea id="sText"></textarea>
+        <label>🖼 لینک مستقیم تصویر (اختیاری)</label><input id="sPhoto" placeholder="https://…">
+        <button onclick="singleSend()" id="singleBtn">ارسال</button>
+        <div id="singleResult" style="margin-top:10px"></div>
+      </div>
+    </section>
+
+    <!-- کانال‌ها -->
+    <section id="t-channels" class="hidden">
+      <div class="card">
+        <h3 style="margin-top:0">📢 کانال‌های اسپانسر (عضویت اجباری)</h3>
+        <div id="chList" class="muted">…</div>
+        <hr style="border-color:#21262d">
+        <div class="row">
+          <div><label>آیدی کانال</label><input id="chId" placeholder="@mychannel یا -100…"></div>
+          <div><label>نام نمایشی</label><input id="chName" placeholder="کانال ما"></div>
+          <div><label>لینک عضویت</label><input id="chLink" placeholder="https://ble.ir/mychannel"></div>
+          <div style="flex:0"><button onclick="chAdd()">➕ افزودن</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- وبهوک -->
+    <section id="t-hook" class="hidden">
+      <div class="card">
+        <h3 style="margin-top:0">🔗 مدیریت وبهوک بله</h3>
+        <div id="hookInfo" class="muted" style="line-height:2">…</div>
+        <hr style="border-color:#21262d">
+        <label>آدرس وبهوک (خالی = وبهوک همین سایت)</label>
+        <input id="hookUrl" placeholder="https://ble-ai.vercel.app/api/webhook">
+        <p class="muted">اگر <code>BALE_WEBHOOK_SECRET</code> تنظیم باشد، خودکار به آدرس اضافه می‌شود.</p>
+        <button onclick="hookSet()" id="hookSetBtn">✅ تنظیم وبهوک</button>
+        <button class="blue" onclick="hookInfo()">🔄 وضعیت فعلی</button>
+        <button class="danger" onclick="hookDelete()">🗑 حذف وبهوک</button>
+        <div id="hookResult" style="margin-top:10px"></div>
+      </div>
+    </section>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+let SECRET = sessionStorage.getItem("admin_secret") || "";
+let userOffset = 0, currentUser = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function toast(msg, ok = true) {
+  const t = $("toast");
+  t.innerHTML = (ok ? "✅ " : "❌ ") + esc(msg);
+  t.style.borderColor = ok ? "#238636" : "#da3633";
+  t.style.display = "block";
+  clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 5000);
+}
+
+async function api(action, params) {
+  const r = await fetch("/api/admin", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-admin-secret": SECRET },
+    body: JSON.stringify({ action, params: params || {} })
+  });
+  const j = await r.json().catch(() => ({ ok: false, error: "پاسخ نامعتبر سرور" }));
+  if (r.status === 403) { logout(); throw new Error(j.error || "رمز اشتباه"); }
+  return j;
+}
+
+async function login() {
+  SECRET = $("secret").value.trim();
+  if (!SECRET) return;
+  $("loginBtn").disabled = true;
+  try {
+    const j = await api("status");
+    if (!j.ok) throw new Error(j.error || "خطا");
+    sessionStorage.setItem("admin_secret", SECRET);
+    $("loginBox").classList.add("hidden");
+    $("panel").classList.remove("hidden");
+    const miss = (j.env && j.env.missing) || [];
+    $("envBadge").innerHTML = miss.length
+      ? `<span class="warn">⚠️ ناقص: ${esc(miss.join(", "))}</span>`
+      : `<span class="ok">✅ تنظیمات کامل</span>`;
+    renderStatus(j);
+    loadStats();
+  } catch (e) { $("loginErr").textContent = e.message; }
+  $("loginBtn").disabled = false;
+}
+function logout() { sessionStorage.removeItem("admin_secret"); location.reload(); }
+
+function tab(t) {
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.t === t));
+  ["dash","users","cast","single","channels","hook"].forEach(x => $("t-" + x).classList.toggle("hidden", x !== t));
+  if (t === "users") loadUsers(0);
+  if (t === "channels") loadChannels();
+  if (t === "hook") hookInfo();
+}
+
+function renderStatus(j) {
+  const s = j.settings || {};
+  $("statusBox").innerHTML =
+    `🤖 ربات: <code>@${esc(j.bot.username)}</code> — توکن: ${j.bot.tokenSet ? '<span class="ok">تنظیم شده</span>' : '<span class="err">تنظیم نشده!</span>'}<br>` +
+    `🗄 دیتابیس: ${j.env.memoryDb ? '<span class="warn">حافظه‌ای موقت (GAS تنظیم نشده)</span>' : '<span class="ok">Google Sheets</span>'}<br>` +
+    `🆓 سهمیه رایگان: ${s.freeDailyLimit} پیام/روز | 🏆 پاداش دعوت: ${s.referralProDays} روز<br>` +
+    `🧠 موتورها: ${(j.engines || []).map(m => esc(m.name)).join("، ")}`;
+}
+
+async function loadStats() {
+  try {
+    const j = await api("stats");
+    if (!j.ok) throw new Error(j.error);
+    const s = j.stats;
+    const items = [
+      ["👥 کل کاربران", s.total], ["💎 پرو", s.premium], ["🆓 رایگان", s.free],
+      ["📨 پیام امروز", s.today], ["💬 کل پیام‌ها", s.allMessages],
+      ["🔥 فعال امروز", s.activeToday], ["📅 فعال هفته", s.activeWeek],
+      ["🏆 کل دعوت‌ها", s.referrals], ["💳 پرداخت موفق", s.paid]
+    ];
+    $("statsGrid").innerHTML = items.map(([k, v]) => `<div class="stat"><b>${Number(v || 0).toLocaleString("fa-IR")}</b>${k}</div>`).join("");
+    $("statsDate").textContent = "📅 امروز (تهران): " + (s.todayJalali || "");
+  } catch (e) { $("statsGrid").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+
+async function loadUsers(offset) {
+  userOffset = Math.max(0, offset || 0);
+  try {
+    const j = await api("users", { q: $("uq").value, tier: $("utier").value, offset: userOffset, limit: 50 });
+    if (!j.ok) throw new Error(j.error);
+    $("usersCount").textContent = `${j.total.toLocaleString("fa-IR")} کاربر — نمایش ${userOffset + 1} تا ${Math.min(userOffset + 50, j.total)}`;
+    $("usersBody").innerHTML = j.users.map(u => `<tr>
+      <td><code>${esc(u.chat_id)}</code></td>
+      <td><span class="tag ${u.tier}">${u.tier === "premium" ? "💎 پرو" : u.tier === "referral_pro" ? "🏆 دعوتی" : "رایگان"}</span></td>
+      <td>${u.daily_used}</td><td>${u.total_messages}</td><td>${u.referral_count}</td><td>${esc(u.last_active)}</td>
+      <td class="actions"><button class="blue" onclick="openUser('${esc(u.chat_id)}')">جزئیات</button></td>
+    </tr>`).join("") || `<tr><td colspan="7" class="muted">کاربری یافت نشد</td></tr>`;
+    $("uPrev").disabled = userOffset === 0;
+    $("uNext").disabled = userOffset + 50 >= j.total;
+  } catch (e) { toast(e.message, false); }
+}
+
+async function openUser(id) {
+  currentUser = id;
+  try {
+    const j = await api("user_get", { chatId: id });
+    if (!j.ok) throw new Error(j.error);
+    const u = j.user;
+    $("udId").textContent = id;
+    $("udInfo").innerHTML =
+      `سطح: <b>${u.tier}</b> | پلن: ${esc(u.plan_type) || "—"} | انقضا: ${esc(u.expiry_date) || "—"}<br>` +
+      `پرو دعوتی تا: ${esc(u.referral_pro_until) || "—"} | کد دعوت: <code>${esc(u.invite_code)}</code> | دعوت‌ها: ${u.referral_count}<br>` +
+      `پیام امروز: ${u.daily_used} | کل پیام‌ها: ${u.total_messages} | عضویت: ${esc(u.created_at)} | حالت مدل: ${esc(u.selected_model_id) || "پیش‌فرض"}`;
+    $("userDetail").classList.remove("hidden");
+    $("userDetail").scrollIntoView({ behavior: "smooth" });
+  } catch (e) { toast(e.message, false); }
+}
+async function grant() {
+  if (!currentUser) return;
+  const j = await api("user_grant", { chatId: currentUser, days: $("udDays").value, planType: $("udPlan").value });
+  j.ok ? toast(`اشتراک تا ${j.expiry} فعال شد`) : toast(j.error, false);
+  if (j.ok) { openUser(currentUser); loadUsers(userOffset); }
+}
+async function revoke() {
+  if (!currentUser || !confirm("اشتراک این کاربر لغو شود؟")) return;
+  const j = await api("user_revoke", { chatId: currentUser });
+  j.ok ? toast("لغو شد") : toast(j.error, false);
+  if (j.ok) { openUser(currentUser); loadUsers(userOffset); }
+}
+async function resetQuota() {
+  if (!currentUser) return;
+  const j = await api("user_reset_quota", { chatId: currentUser });
+  j.ok ? toast("سهمیه ریست شد") : toast(j.error, false);
+}
+
+// ----- پیام گروهی -----
+$("cAudience") && document.addEventListener("change", e => {
+  if (e.target.id === "cAudience") $("cManualBox").classList.toggle("hidden", e.target.value !== "manual");
+});
+function previewImg() {
+  const url = $("cPhoto").value.trim();
+  const img = $("cPreview");
+  if (/^https?:\/\//i.test(url)) { img.src = url; img.classList.remove("hidden"); img.onerror = () => img.classList.add("hidden"); }
+  else img.classList.add("hidden");
+}
+function castParams() {
+  const aud = $("cAudience").value;
+  const p = { audience: aud, count: Number($("cCount").value) || 0, text: $("cText").value, photoUrl: $("cPhoto").value.trim() };
+  if (aud === "manual") p.chatIds = $("cManual").value.split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
+  return p;
+}
+async function castPreview() {
+  try {
+    const j = await api("broadcast_preview", castParams());
+    if (!j.ok) throw new Error(j.error);
+    $("castResult").innerHTML = `👥 گیرندگان منطبق: <b>${j.count.toLocaleString("fa-IR")}</b>` +
+      (j.sample.length ? `<br><span class="muted">نمونه: ${j.sample.map(esc).join(", ")}</span>` : "");
+  } catch (e) { toast(e.message, false); }
+}
+async function castSend() {
+  const p = castParams();
+  if (!p.text && !p.photoUrl) return toast("متن یا لینک تصویر لازم است", false);
+  if (!confirm("پیام برای گیرندگان منطبق ارسال شود؟")) return;
+  $("castBtn").disabled = true; $("castBtn").textContent = "⏳ در حال ارسال…";
+  try {
+    const j = await api("broadcast", p);
+    if (!j.ok) throw new Error(j.error);
+    $("castResult").innerHTML =
+      `✅ ارسال موفق: <b class="ok">${j.sent}</b> | ❌ ناموفق: <b class="err">${j.failed}</b><br>` +
+      `پردازش‌شده: ${j.processed} از ${j.totalMatched}` +
+      (j.remaining ? `<br><span class="warn">⚠️ ${j.remaining} گیرنده باقی ماند — دوباره «ارسال گروهی» را بزنید (ممکن است به اوایل لیست تکراری برود؛ برای دقت بیشتر از تعداد مشخص استفاده کنید)</span>` : "") +
+      (j.errors && j.errors.length ? `<br><span class="muted">خطاها: ${j.errors.map(esc).join(" | ")}</span>` : "");
+    toast(`ارسال شد: ${j.sent} موفق، ${j.failed} ناموفق`);
+  } catch (e) { toast(e.message, false); }
+  $("castBtn").disabled = false; $("castBtn").textContent = "🚀 ارسال گروهی";
+}
+
+// ----- پیام تکی -----
+async function singleSend() {
+  $("singleBtn").disabled = true;
+  try {
+    const j = await api("send_single", { chatId: $("sChat").value.trim(), text: $("sText").value, photoUrl: $("sPhoto").value.trim() });
+    $("singleResult").innerHTML = j.ok ? `<span class="ok">✅ ارسال شد</span>` : `<span class="err">❌ ${esc(j.error)}</span>`;
+  } catch (e) { $("singleResult").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  $("singleBtn").disabled = false;
+}
+
+// ----- کانال‌ها -----
+async function loadChannels() {
+  try {
+    const j = await api("channels_list");
+    if (!j.ok) throw new Error(j.error);
+    $("chList").innerHTML = j.channels.length
+      ? j.channels.map(c => `<div style="padding:6px 0">📢 <b>${esc(c.name)}</b> — <code>${esc(c.id)}</code> — <a href="${esc(c.link)}" target="_blank" style="color:#58a6ff">لینک</a> <button class="danger" style="padding:3px 10px;font-size:12px" onclick="chRemove('${esc(c.id)}')">حذف</button></div>`).join("")
+      : "کانالی ثبت نشده — عضویت اجباری غیرفعال است.";
+  } catch (e) { $("chList").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+async function chAdd() {
+  const j = await api("channel_add", { id: $("chId").value.trim(), name: $("chName").value.trim(), link: $("chLink").value.trim() });
+  j.ok ? toast("کانال اضافه شد") : toast(j.error, false);
+  if (j.ok) { $("chId").value = $("chName").value = $("chLink").value = ""; loadChannels(); }
+}
+async function chRemove(id) {
+  if (!confirm("این کانال حذف شود؟")) return;
+  const j = await api("channel_remove", { id });
+  j.ok ? toast("حذف شد") : toast(j.error, false);
+  if (j.ok) loadChannels();
+}
+
+// ----- وبهوک -----
+async function hookInfo() {
+  try {
+    const j = await api("webhook_info");
+    if (!j.ok) throw new Error(j.error || "توکن ربات تنظیم نشده؟");
+    const r = j.result || {};
+    $("hookInfo").innerHTML =
+      `🔗 آدرس فعلی: <code>${esc(r.url) || "(تنظیم نشده)"}</code><br>` +
+      `⏳ آپدیت‌های در صف: ${r.pending_update_count ?? "—"} | آخرین خطا: ${esc(r.last_error_message || "ندارد")}`;
+  } catch (e) { $("hookInfo").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+async function hookSet() {
+  $("hookSetBtn").disabled = true;
+  try {
+    const j = await api("webhook_set", { url: $("hookUrl").value.trim(), host: location.host });
+    $("hookResult").innerHTML = j.ok ? `<span class="ok">✅ وبهوک تنظیم شد: <code>${esc(j.url)}</code></span>` : `<span class="err">❌ ${esc(j.error)}</span>`;
+    if (j.ok) hookInfo();
+  } catch (e) { $("hookResult").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  $("hookSetBtn").disabled = false;
+}
+async function hookDelete() {
+  if (!confirm("وبهوک حذف شود؟ ربات دیگر پیام دریافت نمی‌کند!")) return;
+  const j = await api("webhook_delete");
+  $("hookResult").innerHTML = j.ok ? `<span class="warn">🗑 وبهوک حذف شد</span>` : `<span class="err">❌ ${esc(j.error)}</span>`;
+  if (j.ok) hookInfo();
+}
+
+// ورود خودکار اگر رمز در session هست
+if (SECRET) { $("secret").value = SECRET; login(); }
+</script>
+</body>
+</html>
