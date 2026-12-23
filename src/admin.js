@@ -1,9 +1,9 @@
 // ============================================================
 //  منطق پنل مدیریت تحت وب — /panel
 //  امنیت: همه اکشن‌ها با ADMIN_PANEL_SECRET (هدر x-admin-secret)
-//  قابلیت‌ها: آمار، کاربران (جستجو/جزئیات/ویرایش/اشتراک/ریست)،
-//  پیام گروهی متنی و تصویری (لینک مستقیم) با انتخاب تعداد گیرنده،
-//  پیام تکی، مدیریت کانال‌های اسپانسر، تنظیم/حذف وبهوک بله
+//  ✅ منطبق با API واقعی src/store.js:
+//     allUsers / allUserIds / allPayments / getChannels / setChannels / ping
+//  آمار به‌صورت محلی از روی کاربران و پرداخت‌ها محاسبه می‌شود.
 //  🛡️ ضد کرش: بدون متغیرها هم پنل بالا می‌آید و پیام راهنما می‌دهد.
 // ============================================================
 
@@ -14,10 +14,11 @@ function deps() {
   const out = {};
   try { out.store = require("./store"); } catch (e) { out.store = null; console.error("[admin] store load:", e.message); }
   try { out.bale = require("./bale"); } catch (e) { out.bale = null; console.error("[admin] bale load:", e.message); }
+  try { out.selfheal = require("./selfheal"); } catch (e) { out.selfheal = null; }
   return out;
 }
 
-// فراخوانی مستقیم API بله (برای متدهایی مثل setWebhook که در bale.js نیستند)
+// فراخوانی مستقیم API بله (متدهایی مثل setWebhook که در bale.js نیستند)
 async function baleRaw(cfg, method, payload) {
   if (!cfg.BALE_BOT_TOKEN) return { ok: false, error: "BALE_BOT_TOKEN تنظیم نشده" };
   try {
@@ -34,30 +35,59 @@ async function baleRaw(cfg, method, payload) {
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
+// ---------- آمار (محاسبه محلی — مثل /stats خود ربات) ----------
+async function computeStats(cfg, store) {
+  const users = await store.allUsers(cfg);
+  const todayStr = jalali.tehranDateStr(Date.now());
+  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  let premium = 0, referralPro = 0, free = 0, allMessages = 0, today = 0, activeToday = 0, activeWeek = 0, referrals = 0;
+  for (const u of users) {
+    allMessages += Number(u.total_messages) || 0;
+    referrals += Number(u.referral_count) || 0;
+    const tier = policies.resolveTier(u, todayStr);
+    if (tier === "premium") premium++;
+    else if (tier === "referral_pro") referralPro++;
+    else free++;
+    if (String(u.last_date) === todayStr) { today += Number(u.daily_used) || 0; activeToday++; }
+    if (Number(u.last_message_time) >= weekAgo) activeWeek++;
+  }
+  let paid = 0, sumToman = 0;
+  try {
+    const payments = await store.allPayments(cfg);
+    paid = payments.length;
+    sumToman = payments.reduce((a, p) => a + (Number(p.amount_rial) || 0), 0) / 10;
+  } catch { /* پرداخت‌ها در دسترس نیستند */ }
+  return {
+    total: users.length, premium, referralPro, free,
+    today, allMessages, activeToday, activeWeek, referrals, paid, sumToman,
+    todayJalali: jalali.formatJalali(todayStr)
+  };
+}
+
 // ---------- انتخاب گیرندگان پیام گروهی ----------
-// audience: all | free | premium | first_n | inactive
-// count: سقف تعداد گیرنده (۰ = بدون سقف) | chatIds: فهرست دستی (اختیاری)
 async function selectTargets(cfg, store, audience, count, chatIds) {
   let users = [];
   if (Array.isArray(chatIds) && chatIds.length) {
     users = chatIds.map(id => ({ chat_id: String(id) }));
   } else {
-    users = await store.getAllUsers(cfg);
+    users = await store.allUsers(cfg);
     const today = jalali.tehranDateStr(Date.now());
     if (audience === "free") users = users.filter(u => policies.resolveTier(u, today) === "free");
     else if (audience === "premium") users = users.filter(u => policies.resolveTier(u, today) !== "free");
     else if (audience === "inactive") {
       const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
       users = users.filter(u => !u.last_message_time || Number(u.last_message_time) < weekAgo);
+    } else if (audience === "last_n") {
+      users = users.slice().sort((a, b) => (Number(b.last_message_time) || 0) - (Number(a.last_message_time) || 0));
     }
-    // first_n و all: بدون فیلتر
+    // first_n و all: ترتیب ثبت‌نام
   }
   const n = Number(count) || 0;
   if (n > 0) users = users.slice(0, n);
   return users;
 }
 
-// ---------- ارسال گروهی دسته‌ای (ضد کرش، با گزارش) ----------
+// ---------- ارسال گروهی دسته‌ای ----------
 async function broadcast(cfg, opts) {
   const { store, bale } = deps();
   if (!store || !bale) return { ok: false, error: "ماژول‌های ربات در دسترس نیستند" };
@@ -71,9 +101,9 @@ async function broadcast(cfg, opts) {
   const targets = await selectTargets(cfg, store, opts.audience || "all", opts.count, opts.chatIds);
   if (!targets.length) return { ok: false, error: "هیچ گیرنده‌ای با این فیلتر پیدا نشد" };
 
-  // سقف امن هر اجرا (محدودیت زمانی سرورلس)
+  const skip = Math.max(0, Number(opts.skip) || 0);
   const MAX_PER_RUN = 200;
-  const batch = targets.slice(0, MAX_PER_RUN);
+  const batch = targets.slice(skip, skip + MAX_PER_RUN);
   let sent = 0, failed = 0;
   const errors = [];
   for (const u of batch) {
@@ -82,24 +112,25 @@ async function broadcast(cfg, opts) {
         ? await bale.sendPhoto(cfg, u.chat_id, photoUrl, text || undefined)
         : await bale.sendMessage(cfg, u.chat_id, text);
       if (res && res.ok) sent++;
-      else { failed++; if (errors.length < 5) errors.push(String(u.chat_id) + ": " + ((res && res.error) || "نامشخص")); }
+      else { failed++; if (errors.length < 5) errors.push(String(u.chat_id) + ": " + ((res && (res.error || res.description)) || "نامشخص")); }
     } catch (e) {
       failed++;
       if (errors.length < 5) errors.push(String(u.chat_id) + ": " + e.message);
     }
-    await sleep(60); // ملایم با API بله
+    await sleep(60);
   }
+  const nextSkip = skip + batch.length;
   return {
     ok: true, sent, failed,
     totalMatched: targets.length,
     processed: batch.length,
-    remaining: Math.max(0, targets.length - batch.length),
-    errors,
-    note: targets.length > MAX_PER_RUN ? "برای بقیه گیرندگان، ارسال را دوباره اجرا کنید" : undefined
+    nextSkip: nextSkip < targets.length ? nextSkip : null,
+    remaining: Math.max(0, targets.length - nextSkip),
+    errors
   };
 }
 
-// ---------- خلاصه کاربر برای نمایش ----------
+// ---------- خلاصه کاربر ----------
 function userSummary(u) {
   const today = jalali.tehranDateStr(Date.now());
   const tier = policies.resolveTier(u, today);
@@ -124,11 +155,10 @@ function userSummary(u) {
 // ---------- اکشن اصلی ----------
 async function handleAction(cfg, action, p) {
   p = p || {};
-  const { store, bale } = deps();
+  const { store, bale, selfheal } = deps();
   const needStore = () => { if (!store) throw new Error("ماژول دیتابیس در دسترس نیست"); };
 
   switch (action) {
-    // ----- وضعیت / آمار -----
     case "status": {
       const memory = store ? store.isMemoryMode(cfg) : true;
       return {
@@ -136,24 +166,32 @@ async function handleAction(cfg, action, p) {
         bot: { username: cfg.BOT_USERNAME, tokenSet: !!cfg.BALE_BOT_TOKEN },
         env: { missing: cfg.MISSING_ENV || [], memoryDb: memory },
         engines: (cfg.MODELS || []).map(m => ({ id: m.id, provider: m.provider, name: m.name })),
-        settings: {
-          freeDailyLimit: cfg.FREE_DAILY_LIMIT,
-          referralProDays: cfg.REFERRAL_PRO_DAYS,
-          plans: cfg.PLANS
-        }
+        settings: { freeDailyLimit: cfg.FREE_DAILY_LIMIT, referralProDays: cfg.REFERRAL_PRO_DAYS, plans: cfg.PLANS }
       };
     }
     case "stats": {
       needStore();
-      const s = await store.getStats(cfg);
-      const today = jalali.tehranDateStr(Date.now());
-      return { ok: true, stats: Object.assign({}, s, { todayJalali: jalali.formatJalali(today) }) };
+      return { ok: true, stats: await computeStats(cfg, store) };
+    }
+    case "db_ping": {
+      needStore();
+      try {
+        const r = await store.ping(cfg);
+        return { ok: true, ping: r, memoryMode: store.isMemoryMode(cfg) };
+      } catch (e) {
+        return { ok: false, error: "اتصال به GAS ناموفق: " + e.message, memoryMode: store.isMemoryMode(cfg) };
+      }
+    }
+    case "db_repair": {
+      needStore();
+      const n = await store.repairDates(cfg);
+      return { ok: true, repaired: n };
     }
 
     // ----- کاربران -----
     case "users": {
       needStore();
-      let users = await store.getAllUsers(cfg);
+      let users = await store.allUsers(cfg);
       const q = String(p.q || "").trim();
       if (q) users = users.filter(u => String(u.chat_id).includes(q) || String(u.invite_code || "").includes(q.toUpperCase()));
       if (p.tier && p.tier !== "all") {
@@ -223,7 +261,7 @@ async function handleAction(cfg, action, p) {
       return await broadcast(cfg, p);
     }
 
-    // ----- کانال‌های اسپانسر -----
+    // ----- کانال‌های اسپانسر (API واقعی: getChannels / setChannels) -----
     case "channels_list": {
       needStore();
       return { ok: true, channels: await store.getChannels(cfg) };
@@ -231,13 +269,17 @@ async function handleAction(cfg, action, p) {
     case "channel_add": {
       needStore();
       if (!p.id || !p.name || !p.link) return { ok: false, error: "id و name و link لازم است" };
-      await store.addChannel(cfg, { id: String(p.id), name: String(p.name), link: String(p.link) });
+      const channels = await store.getChannels(cfg);
+      if (channels.some(c => String(c.id) === String(p.id))) return { ok: false, error: "این کانال قبلاً ثبت شده" };
+      channels.push({ id: String(p.id), name: String(p.name), link: String(p.link) });
+      await store.setChannels(cfg, channels);
       return { ok: true };
     }
     case "channel_remove": {
       needStore();
       if (!p.id) return { ok: false, error: "id لازم است" };
-      await store.removeChannel(cfg, String(p.id));
+      const channels = (await store.getChannels(cfg)).filter(c => String(c.id) !== String(p.id));
+      await store.setChannels(cfg, channels);
       return { ok: true };
     }
 
@@ -249,7 +291,6 @@ async function handleAction(cfg, action, p) {
     case "webhook_set": {
       let url = String(p.url || "").trim();
       if (!url) {
-        // دیفالت: وبهوک همین استقرار
         const host = p.host || "";
         if (!host) return { ok: false, error: "آدرس وبهوک لازم است" };
         url = "https://" + host + "/api/webhook";
@@ -265,10 +306,15 @@ async function handleAction(cfg, action, p) {
       const r = await baleRaw(cfg, "deleteWebhook", {});
       return { ok: !!(r && r.ok), error: r && !r.ok ? String(r.error || r.description || "خطا") : undefined };
     }
+    case "webhook_auto": {
+      if (!selfheal) return { ok: false, error: "ماژول selfheal در دسترس نیست" };
+      const r = await selfheal.ensureWebhook(cfg, p.host || process.env.VERCEL_PROJECT_PRODUCTION_URL || "");
+      return r || { ok: false, error: "نتیجه‌ای برنگشت" };
+    }
 
     default:
       return { ok: false, error: "اکشن ناشناخته: " + action };
   }
 }
 
-module.exports = { handleAction, selectTargets, userSummary };
+module.exports = { handleAction, selectTargets, userSummary, computeStats };
