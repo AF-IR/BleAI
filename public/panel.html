@@ -94,6 +94,11 @@
       <div class="card">
         <h3 style="margin-top:0">⚙️ وضعیت تنظیمات</h3>
         <div id="statusBox" class="muted">…</div>
+        <div style="margin-top:10px">
+          <button class="blue" onclick="dbPing()">🗄 تست اتصال دیتابیس</button>
+          <button class="sec" onclick="dbRepair()">🛠 تعمیر تاریخ‌های شیت</button>
+        </div>
+        <div id="dbResult" style="margin-top:8px;line-height:2"></div>
       </div>
     </section>
 
@@ -141,6 +146,7 @@
               <option value="free">فقط رایگان</option>
               <option value="premium">فقط پرو / دعوتی</option>
               <option value="first_n">N نفر اول</option>
+              <option value="last_n">N نفر اخیر (جدیدترین)</option>
               <option value="inactive">غیرفعال (۷ روز)</option>
               <option value="manual">آیدی‌های دستی</option>
             </select>
@@ -156,7 +162,7 @@
         <label>🖼 لینک مستقیم تصویر (اختیاری — با https شروع شود)</label>
         <input id="cPhoto" placeholder="https://example.com/image.jpg" oninput="previewImg()">
         <img id="cPreview" class="preview-img hidden" alt="پیش‌نمایش">
-        <p class="muted">اگر تصویر بدهید، پیام به‌صورت عکس + کپشن ارسال می‌شود. حداکثر ۲۰۰ گیرنده در هر اجرا (برای بقیه دوباره اجرا کنید).</p>
+        <p class="muted">اگر تصویر بدهید، پیام به‌صورت عکس + کپشن ارسال می‌شود. حداکثر ۲۰۰ گیرنده در هر اجرا؛ برای بقیه دوباره ارسال را بزنید — ادامه از نفر بعدی می‌رود (بدون تکرار).</p>
         <button class="sec" onclick="castPreview()">👁 پیش‌شمارش گیرندگان</button>
         <button class="danger" onclick="castSend()" id="castBtn">🚀 ارسال گروهی</button>
         <div id="castResult" style="margin-top:10px;line-height:2"></div>
@@ -198,7 +204,8 @@
         <hr style="border-color:#21262d">
         <label>آدرس وبهوک (خالی = وبهوک همین سایت)</label>
         <input id="hookUrl" placeholder="https://ble-ai.vercel.app/api/webhook">
-        <p class="muted">اگر <code>BALE_WEBHOOK_SECRET</code> تنظیم باشد، خودکار به آدرس اضافه می‌شود.</p>
+        <p class="muted">اگر <code>BALE_WEBHOOK_SECRET</code> تنظیم باشد، خودکار به آدرس اضافه می‌شود. ربات همچنین در هر درخواست، وبهوک را خودکار بررسی و ترمیم می‌کند.</p>
+        <button onclick="hookAuto()" id="hookAutoBtn">🤖 تنظیم خودکار</button>
         <button onclick="hookSet()" id="hookSetBtn">✅ تنظیم وبهوک</button>
         <button class="blue" onclick="hookInfo()">🔄 وضعیت فعلی</button>
         <button class="danger" onclick="hookDelete()">🗑 حذف وبهوک</button>
@@ -355,6 +362,7 @@ function castParams() {
   return p;
 }
 async function castPreview() {
+  window._castSkip = 0;
   try {
     const j = await api("broadcast_preview", castParams());
     if (!j.ok) throw new Error(j.error);
@@ -368,13 +376,17 @@ async function castSend() {
   if (!confirm("پیام برای گیرندگان منطبق ارسال شود؟")) return;
   $("castBtn").disabled = true; $("castBtn").textContent = "⏳ در حال ارسال…";
   try {
+    if (window._castSkip == null) window._castSkip = 0;
+    p.skip = window._castSkip;
     const j = await api("broadcast", p);
     if (!j.ok) throw new Error(j.error);
+    window._castSkip = j.nextSkip;
     $("castResult").innerHTML =
       `✅ ارسال موفق: <b class="ok">${j.sent}</b> | ❌ ناموفق: <b class="err">${j.failed}</b><br>` +
       `پردازش‌شده: ${j.processed} از ${j.totalMatched}` +
-      (j.remaining ? `<br><span class="warn">⚠️ ${j.remaining} گیرنده باقی ماند — دوباره «ارسال گروهی» را بزنید (ممکن است به اوایل لیست تکراری برود؛ برای دقت بیشتر از تعداد مشخص استفاده کنید)</span>` : "") +
+      (j.nextSkip != null ? `<br><span class="warn">⚠️ ${j.remaining} گیرنده باقی ماند — دوباره «ارسال گروهی» را بزنید؛ ادامه از نفر بعدی ارسال می‌شود (بدون تکرار)</span>` : `<br><span class="ok">🏁 همه گیرندگان پردازش شدند</span>`) +
       (j.errors && j.errors.length ? `<br><span class="muted">خطاها: ${j.errors.map(esc).join(" | ")}</span>` : "");
+    if (j.nextSkip == null) window._castSkip = 0;
     toast(`ارسال شد: ${j.sent} موفق، ${j.failed} ناموفق`);
   } catch (e) { toast(e.message, false); }
   $("castBtn").disabled = false; $("castBtn").textContent = "🚀 ارسال گروهی";
@@ -437,6 +449,34 @@ async function hookDelete() {
   const j = await api("webhook_delete");
   $("hookResult").innerHTML = j.ok ? `<span class="warn">🗑 وبهوک حذف شد</span>` : `<span class="err">❌ ${esc(j.error)}</span>`;
   if (j.ok) hookInfo();
+}
+async function hookAuto() {
+  $("hookAutoBtn").disabled = true;
+  try {
+    const j = await api("webhook_auto", { host: location.host });
+    $("hookResult").innerHTML = j.ok
+      ? (j.alreadySet ? `<span class="ok">✅ وبهوک از قبل درست تنظیم است</span>` : `<span class="ok">✅ وبهوک خودکار تنظیم شد</span>`)
+      : `<span class="err">❌ ${esc(j.error || j.reason || "خطا")}</span>`;
+    if (j.ok) hookInfo();
+  } catch (e) { $("hookResult").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  $("hookAutoBtn").disabled = false;
+}
+
+// ----- دیتابیس -----
+async function dbPing() {
+  $("dbResult").innerHTML = "⏳ در حال تست…";
+  try {
+    const j = await api("db_ping");
+    $("dbResult").innerHTML = j.ok
+      ? `<span class="ok">✅ اتصال برقرار — حالت: ${j.memoryMode ? "حافظه‌ای موقت" : "Google Sheets (GAS)"}</span>`
+      : `<span class="err">❌ ${esc(j.error)}</span>`;
+  } catch (e) { $("dbResult").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+async function dbRepair() {
+  try {
+    const j = await api("db_repair");
+    $("dbResult").innerHTML = j.ok ? `<span class="ok">✅ تعمیر شد — ${j.repaired} سلول</span>` : `<span class="err">❌ ${esc(j.error)}</span>`;
+  } catch (e) { $("dbResult").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
 
 // ورود خودکار اگر رمز در session هست
